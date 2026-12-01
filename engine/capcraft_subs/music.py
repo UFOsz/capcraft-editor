@@ -28,7 +28,7 @@ EXTS = {"mp3", "ogg", "wav", "flac", "m4a", "opus", "aac"}
 GENRES = [
     ("tendencias", "🔥 Tendencias", ["upbeat", "energetic pop", "happy"], "music"),
     ("phonk", "Phonk", ["phonk", "drift", "dark trap", "trap bass"], "music"),
-    ("funk_br", "Funk brasileño / Montagem", ["baile funk", "funk brasileiro", "montagem", "brazilian funk", "funk carioca", "brazilian phonk"], "music"),
+    ("funk_br", "Funk brasileño / Montagem", ["baile funk", "funk brasileiro", "montagem", "brazilian", "phonk", "drift"], "music"),
     ("slowed", "Slowed + Reverb", ["slowed reverb", "slowed", "dreamy", "chillwave"], "music"),
     ("reggaeton", "Reggaetón", ["reggaeton", "dembow", "moombahton", "latin urban"], "music"),
     ("latina", "Latina", ["latin", "cumbia", "salsa", "bossa nova"], "music"),
