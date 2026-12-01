@@ -2,7 +2,7 @@
 import {
   $, $$, state, on, emit, api, edit, undo, redo, canUndo, canRedo, resetHistory, newProject, findClip, selectedClip, splitClip,
   clipKind, mainTrack, duration, clone, uid, toast, modal, progressModal, pollJob, esc, fmt, fmtTC, bridge, RATIOS, trackWithRoom,
-  clipEnd, overlaps, addTrack, defaultAudio, debounce, safeThumb, safeFont
+  clipEnd, overlaps, addTrack, defaultAudio, debounce, safeThumb, safeFont, cleanup
 } from './core.js'
 import { layout, play, pause, toggle, seek, initSubs, thumbnail, dropUnused, refreshAssNow } from './preview.js'
 import { render as renderTimeline, fit } from './timeline.js'
@@ -41,6 +41,7 @@ async function openProject (id, project) {
   if (state.projectId && state.project) await saveNow()
   state.project = project; state.projectId = id; state.sel = null; state.time = 0; state.lines = []
   if (!project.subtitles) project.subtitles = { words: [], template: clone(state.templates.builtin.hormozi_pop), templateId: 'hormozi_pop', keywords: [], enabled: true }
+  await repairAudio(project)
   resetHistory()
   $('#home').hidden = true
   $('#projName').textContent = project.name
@@ -49,6 +50,31 @@ async function openProject (id, project) {
   emit('project', {}); emit('select'); emit('time')
   renderLib(); setTimeout(() => { fit(); refreshAssNow() }, 50)
 }
+// Versiones anteriores detectaban algunas canciones con carátula como video o imagen: se corrigen al abrir.
+const AUDIO_EXT = /\.(mp3|wav|m4a|aac|ogg|oga|flac|opus|wma)$/i
+async function repairAudio (project) {
+  const bad = Object.values(project.media || {}).filter(m => m.type !== 'audio' && AUDIO_EXT.test(m.path || ''))
+  if (!bad.length) return
+  let moved = 0
+  for (const m of bad) {
+    try {
+      const info = await api.post('/api/media/info', { path: m.path })
+      if (info.type !== 'audio') continue
+      Object.assign(m, { type: 'audio', duration: info.duration, width: 0, height: 0, has_audio: true })
+      for (const tr of project.tracks.filter(t => t.kind === 'video')) {
+        for (const c of tr.clips.filter(c => c.mediaId === m.id)) {
+          tr.clips.splice(tr.clips.indexOf(c), 1)
+          const a = defaultAudio(m.id, c.start, Math.min(c.dur, Math.max(0.1, (info.duration - (c.in || 0)) / (c.speed || 1))))
+          Object.assign(a, { in: c.in || 0, speed: c.speed || 1, volume: c.volume ?? 1, fadeIn: c.fadeIn || 0, fadeOut: c.fadeOut || 0 })
+          trackWithRoom('audio', a.start, clipEnd(a)).clips.push(a); moved++
+        }
+      }
+    } catch (e) { console.warn('reparar audio', e) }
+  }
+  cleanup()
+  if (moved) toast(`Se movieron ${moved} audio(s) a la pista de audio (antes quedaban como video).`, 'ok')
+}
+
 async function showHome () {
   pause()
   if (state.project) await saveNow()

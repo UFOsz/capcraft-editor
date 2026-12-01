@@ -541,7 +541,23 @@ function pSpeed (body, c) {
 }
 
 // ---- audio
+function setSpeedOf (c, v) { const src = c.dur * (c.speed || 1); c.speed = +clamp(v, 0.25, 4).toFixed(3); c.dur = +(src / c.speed).toFixed(4) }
 function pAudio (body, c) {
+  if (clipKind(c) === 'audio') {
+    const e = sect(body, 'Efecto Slowed + Reverb')
+    buttons(e, [
+      ['Slowed suave', () => edit(() => { setSpeedOf(c, 0.9); c.slowed = true; c.reverb = 0.3 })],
+      ['🌙 Slowed + Reverb', () => edit(() => { setSpeedOf(c, 0.8); c.slowed = true; c.reverb = 0.55 }), c.slowed && c.reverb > 0 ? 'on' : ''],
+      ['Muy lento', () => edit(() => { setSpeedOf(c, 0.7); c.slowed = true; c.reverb = 0.7 })],
+      ['Quitar', () => edit(() => { setSpeedOf(c, 1); c.slowed = false; c.reverb = 0 }), 'ghost']
+    ])
+    slider(e, 'Velocidad', () => c.speed || 1, (v) => setSpeedOf(c, v), { min: 0.5, max: 1.25, step: 0.01, show: (v) => v.toFixed(2) + 'x' })
+    check(e, 'Bajar el tono con la velocidad (estilo slowed)', () => c.slowed, (v) => { c.slowed = v })
+    slider(e, 'Reverberación', () => c.reverb || 0, (v) => { c.reverb = v }, { min: 0, max: 1, step: 0.01, show: pct, parse: parsePct })
+    const n = document.createElement('p'); n.className = 'muted small'
+    n.textContent = 'Úsalo con música que tengas derecho a usar. Al bajar la velocidad la pista se alarga en la línea de tiempo.'
+    e.appendChild(n)
+  }
   const s = sect(body, 'Audio')
   slider(s, 'Volumen', () => c.volume ?? 1, (v) => { c.volume = v }, { min: 0, max: 2, step: 0.01, show: pct, parse: parsePct })
   if (c.muted !== undefined) check(s, 'Silenciar este clip', () => c.muted, (v) => { c.muted = v })

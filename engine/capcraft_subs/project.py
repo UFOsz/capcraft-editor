@@ -358,11 +358,22 @@ def build_export(p: dict, ass_file: str | None, out: str, quality: str = "alta",
 
 def audio_chain(fc: list, k: int, c: dict, start: float, dur: float, speed: float) -> str:
     ch = [f"[{k}:a]asetpts=PTS-STARTPTS", "aresample=48000", "aformat=channel_layouts=stereo"]
-    ch += atempo_chain(speed)
+    speed = min(4.0, max(0.25, float(speed)))
+    if c.get("slowed"):
+        # estilo "slowed": baja velocidad Y tono juntos (como un disco más lento)
+        if abs(speed - 1) > 1e-3:
+            ch += [f"asetrate={int(round(48000 * speed))}", "aresample=48000"]
+    else:
+        ch += atempo_chain(speed)
+    rev = min(1.0, max(0.0, float(c.get("reverb", 0) or 0)))
+    if rev > 0.01:
+        ch.append("apad=pad_dur=2")  # deja sonar la cola de la reverberación
+        ch.append(f"aecho=0.85:{0.55 + 0.35 * rev:.2f}:47|89|137|211|307:"
+                  f"{0.42 * rev:.3f}|{0.33 * rev:.3f}|{0.25 * rev:.3f}|{0.17 * rev:.3f}|{0.10 * rev:.3f}")
     ch.append(f"atrim=duration={dur:.3f}")
     vol = float(c.get("volume", 1))
     if abs(vol - 1) > 1e-3:
-        ch.append(f"volume={vol:.3f}")
+        ch.append(f"volume={min(4.0, max(0.0, vol)):.3f}")
     fi, fo = float(c.get("fadeIn", 0) or 0), float(c.get("fadeOut", 0) or 0)
     if fi > 0:
         ch.append(f"afade=t=in:st=0:d={min(fi, dur):.3f}")
@@ -380,22 +391,33 @@ def audio_chain(fc: list, k: int, c: dict, start: float, dur: float, speed: floa
 IMAGE_CODECS = {"png", "mjpeg", "jpeg2000", "webp", "bmp", "tiff", "gif"}
 
 
+AUDIO_EXT = {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".oga", ".flac", ".opus", ".wma"}
+
+
 def media_info(path: str) -> dict:
     out = subprocess.check_output([
         "ffprobe", "-v", "error", "-show_entries",
-        "stream=codec_type,codec_name,width,height,disposition:stream_side_data=rotation:format=duration,format_name",
+        "stream=codec_type,codec_name,width,height,avg_frame_rate,nb_frames:stream_disposition=attached_pic"
+        ":stream_side_data=rotation:format=duration,format_name",
         "-of", "json", path], creationflags=NO_WINDOW)
     j = json.loads(out)
     streams = j.get("streams", [])
-    v = next((s for s in streams if s.get("codec_type") == "video"
-              and not (s.get("disposition") or {}).get("attached_pic")), None)
     has_audio = any(s.get("codec_type") == "audio" for s in streams)
     dur = float(j.get("format", {}).get("duration", 0) or 0)
     name = Path(path).name
+
+    def is_cover(s):  # carátula incrustada en un archivo de audio (mp3/m4a/flac con imagen)
+        return bool((s.get("disposition") or {}).get("attached_pic")) or (
+            has_audio and (s.get("codec_name") in IMAGE_CODECS or Path(path).suffix.lower() in AUDIO_EXT))
+
+    v = next((s for s in streams if s.get("codec_type") == "video" and not is_cover(s)), None)
     if v is None:
         if not has_audio:
-            raise ValueError("Archivo sin video ni audio")
-        return {"type": "audio", "duration": dur, "width": 0, "height": 0, "has_audio": True, "name": name, "path": path}
+            v = next((s for s in streams if s.get("codec_type") == "video"), None)
+            if v is None:
+                raise ValueError("Archivo sin video ni audio")
+        else:
+            return {"type": "audio", "duration": dur, "width": 0, "height": 0, "has_audio": True, "name": name, "path": path}
     w, h = v.get("width", 0), v.get("height", 0)
     rot = next((abs(int(sd.get("rotation", 0))) for sd in v.get("side_data_list", [])), 0)
     if rot in (90, 270):

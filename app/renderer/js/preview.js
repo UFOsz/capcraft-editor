@@ -37,6 +37,7 @@ export function play () {
   if (!state.project || state.playing) return
   if (state.time >= duration() - 0.02) state.time = 0
   state.playing = true; clock = { t0: performance.now(), time0: state.time }
+  resumeAudio()
   emit('play')
 }
 export function pause () { if (!state.playing) return; state.playing = false; syncMedia(); emit('play') }
@@ -73,6 +74,27 @@ export function dropUnused () {
   for (const [id, el] of pool) if (!ids.has(id)) { el.pause(); el.removeAttribute('src'); el.load(); el.remove(); pool.delete(id) }
 }
 
+// ---- efecto Slowed + Reverb en la vista previa (WebAudio). La exportación usa asetrate + aecho.
+let actx = null
+const graphs = new WeakMap()
+function impulse (ctx, seconds = 2.6, decay = 2.4) {
+  const len = Math.floor(ctx.sampleRate * seconds); const buf = ctx.createBuffer(2, len, ctx.sampleRate)
+  for (let ch = 0; ch < 2; ch++) { const d = buf.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decay) }
+  return buf
+}
+function audioGraph (el) {
+  let g = graphs.get(el); if (g) return g
+  try {
+    actx = actx || new AudioContext()
+    const src = actx.createMediaElementSource(el); const dry = actx.createGain(); const wet = actx.createGain(); const conv = actx.createConvolver()
+    conv.buffer = impulse(actx)
+    src.connect(dry).connect(actx.destination); src.connect(conv).connect(wet).connect(actx.destination)
+    wet.gain.value = 0; g = { dry, wet }; graphs.set(el, g)
+  } catch (e) { console.warn('reverb', e); g = null }
+  return g
+}
+export function resumeAudio () { if (actx && actx.state === 'suspended') actx.resume().catch(() => {}) }
+
 function fadeGain (c, local) {
   let g = 1
   if (c.fadeIn > 0 && local < c.fadeIn) g *= local / c.fadeIn
@@ -99,6 +121,9 @@ function syncMedia () {
       const local = t - c.start
       el.muted = !!(c.muted || tr.muted || (tr.kind === 'video' && !m.has_audio))
       el.volume = clamp((c.volume ?? 1) * fadeGain(c, local), 0, 1)
+      const keepPitch = !c.slowed
+      if (el.preservesPitch !== keepPitch) { el.preservesPitch = keepPitch; el.webkitPreservesPitch = keepPitch }
+      if ((c.reverb || 0) > 0.01 || graphs.has(el)) { const g = audioGraph(el); if (g) g.wet.gain.value = clamp(c.reverb || 0, 0, 1) * 0.9 }
       if (state.playing) {
         if (el.playbackRate !== speed) el.playbackRate = speed
         if (el.paused) { el.currentTime = target; el.play().catch(() => {}) } else if (Math.abs(el.currentTime - target) > 0.3) el.currentTime = target
